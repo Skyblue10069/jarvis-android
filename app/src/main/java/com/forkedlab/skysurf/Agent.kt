@@ -99,7 +99,7 @@ class Agent(
 
     /** They may have finished. Asking now saves the wait for the end of the pause; if they go on talking, the answer is thrown away. */
     fun prepare(words: String) {
-        if (running || config.oldWay || !config.hasKey) return
+        if (running || config.oldWay || !config.hasClaude) return
         work.execute {
             if (running) return@execute
             runCatching {

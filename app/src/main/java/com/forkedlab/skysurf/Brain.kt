@@ -13,6 +13,8 @@ class BrainError(message: String) : Exception(message)
  * and a line can be acted on the moment it arrives.
  */
 class Brain(private val config: Config) {
+    companion object { const val SITE = "https://jarvis-99bw.onrender.com/" }
+
     @Volatile private var live: HttpURLConnection? = null
     @Volatile var cancelled = false; private set
 
@@ -47,7 +49,7 @@ class Brain(private val config: Config) {
     private fun once(system: String, messages: JSONArray, onFirstText: () -> Unit, onLine: (String) -> Unit, patience: Int): Reply {
         var answered = false
         val key = config.apiKey
-        if (key.isEmpty()) throw BrainError("Add your Claude API key in the app first.")
+        if (key.isEmpty()) return free(system, messages, onFirstText, onLine)
         val model = config.model
         val body = JSONObject()
             .put("model", model)
@@ -114,6 +116,47 @@ class Brain(private val config: Config) {
             if (cancelled) return Reply("", "cancelled", 0, 0, 0)
             if (!answered) throw Silent(e)
             throw BrainError("No connection to Claude (${e.javaClass.simpleName}).")
+        } finally { live = null }
+    }
+
+    /** No Claude key: ask the free models through the Jarvis website. The answer comes in one piece and pictures are left out. */
+    private fun free(system: String, messages: JSONArray, onFirstText: () -> Unit, onLine: (String) -> Unit): Reply {
+        val saved = runCatching { JSONObject(config.web) }.getOrNull()
+            ?: throw BrainError("Open the Jarvis website in the app and add a key first.")
+        val talk = JSONArray().put(JSONObject().put("role", "system").put("content", system))
+        for (i in 0 until messages.length()) {
+            val m = messages.getJSONObject(i)
+            val blocks = m.optJSONArray("content")
+            val said = if (blocks == null) m.optString("content") else (0 until blocks.length()).joinToString("\n") {
+                val b = blocks.getJSONObject(it)
+                if (b.optString("type") == "text") b.optString("text") else "(no picture)"
+            }
+            talk.put(JSONObject().put("role", m.getString("role")).put("content", said))
+        }
+        val c = URL(SITE + "api/chat").openConnection() as HttpURLConnection
+        live = c
+        try {
+            if (cancelled) throw BrainError("cancelled")
+            c.requestMethod = "POST"; c.doOutput = true
+            c.connectTimeout = 10000; c.readTimeout = 60000
+            c.setRequestProperty("content-type", "application/json")
+            val keys = saved.getJSONObject("keys")
+            for (name in keys.keys()) if (keys.getString(name).isNotBlank()) c.setRequestProperty("x-$name-key", keys.getString(name))
+            val body = JSONObject().put("messages", talk).put("chain", saved.getJSONArray("chain"))
+            c.outputStream.use { it.write(body.toString().toByteArray()) }
+            if (c.responseCode != 200) throw BrainError("The Jarvis website answered ${c.responseCode}.")
+            val r = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+            if (!r.optBoolean("ok")) throw BrainError("No free model answered. Check your keys on the website.")
+            val text = r.getString("text")
+            if (!cancelled) {
+                onFirstText()
+                val lines = LineBuffer { if (!cancelled) onLine(it) }
+                lines.add(text); lines.end()
+            }
+            return Reply(text, if (cancelled) "cancelled" else "end_turn", 0, 0, 0)
+        } catch (e: java.io.IOException) {
+            if (cancelled) return Reply("", "cancelled", 0, 0, 0)
+            throw BrainError("No connection to the Jarvis website.")
         } finally { live = null }
     }
 }

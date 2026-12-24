@@ -48,8 +48,12 @@ class MainActivity : Activity() {
         val inbox = Inbox.me != null
         row("Read notifications", if (inbox) "Ready" else "Turn on", inbox) { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         add(label("For \"who is it from\", \"read the message\" and \"reply\". The phone reads messages out by itself.", 14f, GREY))
-        row("Claude API key", if (config.hasKey) "Saved" else "Missing", config.hasKey) {}
-        val key = field(if (config.hasKey) "Type a new key to replace it" else "Your key", true)
+        val site = { startActivity(Intent(this, WebActivity::class.java)) }
+        row("Free keys, from the website", if (config.web.isNotEmpty()) "Connected" else "Add", config.web.isNotEmpty()) { site() }
+        add(button("Open Jarvis website") { site() })
+        add(label("On the website, open the menu, then API keys, and add OpenRouter, NVIDIA or Bytez. A Claude key below is optional and is used first.", 14f, GREY))
+        row("Claude API key (optional)", if (config.hasClaude) "Saved" else "Not used", config.hasClaude) {}
+        val key = field(if (config.hasClaude) "Type a new key to replace it" else "Your key", true)
         add(key)
         add(button("Save key") { if (key.text.isNotBlank()) { config.apiKey = key.text.toString(); build() } })
 

@@ -33,20 +33,25 @@ class Config(ctx: Context) {
         get() = p.getBoolean("always", false)
         set(v) = p.edit().putBoolean("always", v).apply()
 
-    val hasKey get() = p.contains("key")
-    var apiKey: String
-        get() = runCatching {
-            val raw = Base64.decode(p.getString("key", "")!!, Base64.NO_WRAP)
-            val c = Cipher.getInstance("AES/GCM/NoPadding")
-            c.init(Cipher.DECRYPT_MODE, secret(), GCMParameterSpec(128, raw, 0, 12))
-            String(c.doFinal(raw, 12, raw.size - 12))
-        }.getOrDefault("")
-        set(v) {
-            if (v.isBlank()) { p.edit().remove("key").apply(); return }
-            val c = Cipher.getInstance("AES/GCM/NoPadding")
-            c.init(Cipher.ENCRYPT_MODE, secret())
-            p.edit().putString("key", Base64.encodeToString(c.iv + c.doFinal(v.trim().toByteArray()), Base64.NO_WRAP)).apply()
-        }
+    val hasClaude get() = p.contains("key")
+    val hasKey get() = hasClaude || p.contains("web")
+    var apiKey: String get() = unseal("key") set(v) = seal("key", v)
+    /** The keys and model order of the Jarvis website, copied from its screen inside this app. */
+    var web: String get() = unseal("web") set(v) = seal("web", v)
+
+    private fun unseal(name: String): String = runCatching {
+        val raw = Base64.decode(p.getString(name, "")!!, Base64.NO_WRAP)
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.DECRYPT_MODE, secret(), GCMParameterSpec(128, raw, 0, 12))
+        String(c.doFinal(raw, 12, raw.size - 12))
+    }.getOrDefault("")
+
+    private fun seal(name: String, v: String) {
+        if (v.isBlank()) { p.edit().remove(name).apply(); return }
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.ENCRYPT_MODE, secret())
+        p.edit().putString(name, Base64.encodeToString(c.iv + c.doFinal(v.trim().toByteArray()), Base64.NO_WRAP)).apply()
+    }
 
     private fun secret(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
