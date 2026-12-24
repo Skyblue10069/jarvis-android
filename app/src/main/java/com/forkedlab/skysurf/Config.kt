@@ -35,9 +35,13 @@ class Config(ctx: Context) {
 
     val hasClaude get() = p.contains("key")
     val hasKey get() = hasClaude || p.contains("web")
-    var apiKey: String get() = unseal("key") set(v) = seal("key", v)
+    var apiKey: String
+        get() = unseal("key")
+        set(v) = seal("key", v)
     /** The keys and model order of the Jarvis website, copied from its screen inside this app. */
-    var web: String get() = unseal("web") set(v) = seal("web", v)
+    var web: String
+        get() = unseal("web")
+        set(v) = seal("web", v)
 
     private fun unseal(name: String): String = runCatching {
         val raw = Base64.decode(p.getString(name, "")!!, Base64.NO_WRAP)
