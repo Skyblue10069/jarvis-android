@@ -34,3 +34,42 @@ jobs:
         run: |
           gh release delete android --yes --cleanup-tag || true
           gh release create android Jarvis.apk --title "Jarvis for Android" --notes "Tap Jarvis.apk to download."
+  screenshot:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: Jarvis }
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          script: |
+            adb install -r Jarvis.apk
+            adb shell am start -W -n com.skyblue.jarvis/com.forkedlab.skysurf.MainActivity
+            sleep 12
+            adb exec-out screencap -p > first.png
+            adb shell pm grant com.skyblue.jarvis android.permission.RECORD_AUDIO
+            adb shell settings put secure enabled_accessibility_services com.skyblue.jarvis/com.forkedlab.skysurf.AgentService
+            adb shell settings put secure accessibility_enabled 1
+            sleep 8
+            adb shell input keyevent KEYCODE_HOME
+            adb shell am start -W -n com.skyblue.jarvis/com.forkedlab.skysurf.MainActivity
+            sleep 5
+            adb exec-out screencap -p > second.png
+      - uses: actions/upload-artifact@v4
+        with: { name: shots, path: '*.png' }
+  attach:
+    needs: screenshot
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: shots }
+      - env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
+        run: gh release upload android first.png second.png --clobber

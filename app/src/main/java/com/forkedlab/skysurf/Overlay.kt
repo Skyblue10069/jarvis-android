@@ -230,6 +230,6 @@ class Overlay(
 
     companion object {
         const val CYAN = 0xFF38BDF8.toInt()
-        const val LIME = 0xFFA3E635.toInt()
+        const val LIME = 0xFF7DD3FC.toInt()
     }
 }
