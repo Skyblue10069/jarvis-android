@@ -10,7 +10,7 @@ object Commands {
 
     private class Rule(pattern: String, val open: Boolean = false, val act: (List<String>) -> Act?) { val re = Regex(pattern) }
 
-    private val before = Regex("^(?:no wait|wait no|oh wait|wait|no no|no actually|actually|sorry|i mean|or rather|i need to|i want to|i d like to|hmm|ok|okay|hey|so|now|and|um|uh|well|please|just|can you|could you|would you|will you|i want you to) ")
+    private val before = Regex("^(?:no wait|wait no|oh wait|wait|no no|no actually|actually|sorry|i mean|or rather|i need to|i want to|i d like to|hmm|ok|okay|hey|jarvis|so|now|and|um|uh|well|please|just|can you|could you|would you|will you|i want you to) ")
     private val after = Regex(" (?:please|now|right now|for me|thanks|thank you)$")
     /** Lower case, no punctuation, no politeness. */
     fun plain(s: String): String {

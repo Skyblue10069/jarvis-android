@@ -56,7 +56,7 @@ class AgentService : AccessibilityService() {
             else if (ears.gameMode && ears.ownMove(Dir.valueOf(d.uppercase()), at)) heard(Heard.Quick(Act.Swipe(Dir.valueOf(d.uppercase())), d), at)
         } }, ::taught)
         Words.ALL.forEach { d -> examples(d).forEach { f -> runCatching { words.learn(d, f.readShorts()) } } }
-        listener = Listener(this, ears, { if (!ears.gameMode) agent.speaking(); if (lessons.isEmpty()) overlay.say(it, Overlay.Mood.LISTENING) }, ::heard, { words.silentFor }) { overlay.say(it, Overlay.Mood.OFF) }
+        listener = Listener(this, ears, { if (!ears.gameMode) agent.speaking(); if (lessons.isEmpty() && !asleep) overlay.say(it, Overlay.Mood.LISTENING) }, ::heard, { words.silentFor }) { overlay.say(it, Overlay.Mood.OFF) }
         listener.mic.words = words::feed; listener.mic.silent = { words.silentFor > 500 }
         mouth = Mouth(this) { talking -> listener.mute(talking) }
         phone = Phone(this, overlay); memory = Memory(this)
@@ -73,11 +73,23 @@ class AgentService : AccessibilityService() {
             if (i.action == Intent.ACTION_SCREEN_OFF) {
                 // Coming back on can be faster than this message.
                 if (!getSystemService(android.os.PowerManager::class.java).isInteractive) overlay.visible(false)
-                if (listener.on) { if (config.always) { agent.stop("screen off"); quietAgain(); if (!awake.isHeld) awake.acquire(12 * 3600_000L) } else togglePill() }
-            } else { overlay.visible(true); if (awake.isHeld) awake.release() }
+                if (listener.on) { if (config.always) { agent.stop("screen off"); quietAgain(); if (!awake.isHeld) awake.acquire(12 * 3600_000L) } else stopListening() }
+            } else { overlay.visible(true); if (awake.isHeld) awake.release(); autoListen() }
         } }.also { screenChanged = it },
             IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_USER_PRESENT); addAction(Intent.ACTION_SCREEN_ON) })
         me = this
+        ui.postDelayed(::autoListen, 800)
+    }
+
+    private var asleep = false
+    private var triedAt = 0L
+
+    /** Always ready: listening starts by itself, without a tap. */
+    private fun autoListen() {
+        if (me == null || listener.on || !config.listen) return
+        if (!getSystemService(android.os.PowerManager::class.java).isInteractive || getSystemService(KeyguardManager::class.java).isKeyguardLocked) return
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+        startListening()
     }
 
     /** The game words learned by voice are used as soon as there are enough examples of each. */
@@ -103,15 +115,57 @@ class AgentService : AccessibilityService() {
     fun startTalking() { if (!listener.on) togglePill() }
 
     fun togglePill() {
-        if (listener.on) {
-            listener.stop(); agent.stop("pill"); mouth.stop(); ears.gameMode = false; words.teaching = null; lessons.clear(); quietAgain(); if (awake.isHeld) awake.release()
-            overlay.say("Tap the dot to talk", Overlay.Mood.OFF)
-        } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+        config.listen = !listener.on
+        if (listener.on) stopListening() else startListening()
+    }
+
+    private fun startListening() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             overlay.say("Allow the microphone in the app first", Overlay.Mood.OFF)
         } else {
-            Brain(config).warmUp(); listener.start()
-            overlay.say("Listening", Overlay.Mood.LISTENING)
+            asleep = false; Brain(config).warmUp(); listener.start()
+            if (listener.on) overlay.say("Listening", Overlay.Mood.LISTENING)
         }
+    }
+
+    private fun stopListening() {
+        listener.stop(); agent.stop("pill"); mouth.stop(); ears.gameMode = false; words.teaching = null; lessons.clear(); quietAgain(); if (awake.isHeld) awake.release()
+        overlay.say("Tap the dot to talk", Overlay.Mood.OFF)
+    }
+
+    /** With the microphone always open, not everything it picks up is meant for Jarvis. True means: leave this one. */
+    private fun notForMe(h: Heard): Boolean {
+        val said = when (h) { is Heard.Task -> h.words; is Heard.Quick -> h.words; is Heard.Maybe -> h.words; else -> "" }
+        val finished = h is Heard.Task || h is Heard.Quick
+        if (asleep) {
+            if (h == Heard.Stop) return false
+            val hello = WAKE.find(said)
+            if (finished && hello != null) {
+                asleep = false
+                val rest = said.substring(hello.value.length)
+                if (rest.isBlank()) { overlay.say("I'm listening", Overlay.Mood.LISTENING); if (config.speak) mouth.say("I'm listening") } else typed(rest)
+            }
+            return true
+        }
+        if (finished && SLEEP.containsMatchIn(said)) {
+            asleep = true; agent.stop("asleep"); quietAgain()
+            overlay.say("Sleeping. Say hello", Overlay.Mood.OFF)
+            return true
+        }
+        val name = NAME.find(said)
+        if (name != null) {
+            if (h is Heard.Maybe) return true
+            if (h is Heard.Task) {
+                val rest = said.substring(name.value.length)
+                if (rest.isBlank()) { overlay.say("Yes?", Overlay.Mood.LISTENING); if (config.speak) mouth.say("Yes?") } else typed(rest)
+                return true
+            }
+            return false
+        }
+        // A video, music or a call is talking too. Then a task needs the name in front.
+        val audio = getSystemService(android.media.AudioManager::class.java)
+        val noisy = audio.isMusicActive || audio.mode != android.media.AudioManager.MODE_NORMAL
+        return noisy && (h is Heard.Task || h is Heard.Maybe || h is Heard.Early)
     }
 
     private fun examples(d: String) = (0 until EXAMPLES).map { File(filesDir, "word_${d}_$it") }.filter { it.exists() }
@@ -149,8 +203,9 @@ class AgentService : AccessibilityService() {
 
     /** Test builds only: write down what was understood, but do nothing. */
     var dry = false
-    private fun heard(h: Heard, lastWordAt: Long) {
+    private fun heard(h: Heard, lastWordAt: Long, meant: Boolean = false) {
         if (BuildConfig.TESTS && h !is Heard.Maybe) { android.util.Log.i("SkysurfHeard", "${SystemClock.uptimeMillis()} last word $lastWordAt: $h"); if (dry) return }
+        if (!meant && lessons.isEmpty() && notForMe(h)) return
         if ((h is Heard.Maybe || h is Heard.Early) && (lessons.isNotEmpty() || getSystemService(KeyguardManager::class.java).isKeyguardLocked)) return
         if (h != Heard.Stop && !(h is Heard.Quick && h.act is Act.Phone && h.act.what in harmless) && locked()) return
         // "stop" is one of the words to learn. Only the dot ends the lesson early.
@@ -176,14 +231,17 @@ class AgentService : AccessibilityService() {
         ui.post {
             val e = Ears().apply { gameMode = ears.gameMode; knowsApp = agent::knows; waitingForAnswer = ears.waitingForAnswer }
             val now = SystemClock.uptimeMillis()
-            if (ears.dictating) return@post heard(Heard.Dictated(words), now)
-            e.hear(words, now, phraseOver = true).forEach { heard(it, now) }
+            if (ears.dictating) return@post heard(Heard.Dictated(words), now, true)
+            e.hear(words, now, phraseOver = true).forEach { heard(it, now, true) }
             ears.gameMode = e.gameMode
         }
     }
 
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {
         if (::eyes.isInitialized && e?.packageName != packageName) eyes.lastChange = SystemClock.uptimeMillis()
+        // The microphone may have been allowed only just now.
+        val now = SystemClock.uptimeMillis()
+        if (me != null && now - triedAt > 3000) { triedAt = now; autoListen() }
     }
 
     override fun onInterrupt() {}
@@ -195,5 +253,9 @@ class AgentService : AccessibilityService() {
         super.onDestroy()
     }
 
-    companion object { private const val EXAMPLES = 3; @Volatile var me: AgentService? = null; private set }
+    companion object {
+        private val NAME = Regex("^\\W*(?:(?:hey|hi|ok|okay|hello) )?(?:jarvis|jervis)\\b\\W*", RegexOption.IGNORE_CASE)
+        private val WAKE = Regex("^\\W*(?:hello|(?:hey|hi|ok|okay) jarvis|wake up jarvis|jarvis)(?:\\W+jarvis)?\\b\\W*", RegexOption.IGNORE_CASE)
+        private val SLEEP = Regex("not talking (?:to|with) you|^\\W*(?:(?:hey |ok )?jarvis\\W+)?(?:stop listening|be quiet)\\W*(?:jarvis\\W*)?$", RegexOption.IGNORE_CASE)
+        private const val EXAMPLES = 3; @Volatile var me: AgentService? = null; private set }
 }
