@@ -10,7 +10,7 @@ object Commands {
 
     private class Rule(pattern: String, val open: Boolean = false, val act: (List<String>) -> Act?) { val re = Regex(pattern) }
 
-    private val before = Regex("^(?:no wait|wait no|oh wait|wait|no no|no actually|actually|sorry|i mean|or rather|i need to|i want to|i d like to|hmm|ok|okay|hey|jarvis|so|now|and|um|uh|well|please|just|can you|could you|would you|will you|i want you to) ")
+    private val before = Regex("^(?:no i said|no i meant|i said|i meant|no wait|wait no|oh wait|wait|no no|no actually|actually|sorry|i mean|or rather|i need to|i want to|i d like to|hmm|ok|okay|hey|jarvis|so|now|and|um|uh|well|please|just|can you|could you|would you|will you|i want you to) ")
     private val after = Regex(" (?:please|now|right now|for me|thanks|thank you)$")
     /** Lower case, no punctuation, no politeness. */
     fun plain(s: String): String {
@@ -87,8 +87,10 @@ object Commands {
 
     fun parse(raw: String, knowsApp: (String) -> Boolean = { false }): Hit? {
         val said = raw.trim().trimEnd('.', '!', '?')
+        mean.find(said)?.let { return Hit(Act.Phone("FIX", "${Screen.norm(it.groupValues[1])}|${it.groupValues[2].trim(' ', '"')}"), true) }
         reply.find(said)?.let { return Hit(Act.Phone("REPLY", it.groupValues[1].trim()), true) }
         val t = plain(raw)
+        if (unlearn.matches(t)) return Hit(Act.Phone("FIX"), true)
         if (keepLast.matches(t)) return Hit(Act.Phone("REMEMBER"), true)
         keep.find(said)?.let { return Hit(Act.Phone("REMEMBER", it.groupValues[1].trim()), true) }
         // "Unlock the..." has one more word coming.
@@ -99,9 +101,45 @@ object Commands {
         }
         val app = openApp.matchEntire(t)?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }
         if (app != null && knowsApp(app)) return Hit(Act.Open(app), true)
+        chain(t, knowsApp)?.let { return Hit(it, true) }
         // A famous app that isn't here: say so at once instead of sending Claude to look for it.
         if (app != null) Apps.famous(app)?.let { return Hit(Act.Phone("MISSING", it), true) }
         return null
+    }
+
+    private val teachStart = Regex("^(?:(?:jarvis|ok|okay|hey|please|remember(?: that)?)[,:]? )*when(?:ever)? i say\\b", RegexOption.IGNORE_CASE)
+    private val mean = Regex("^(?:(?:jarvis|ok|okay|hey|please|remember(?: that)?)[,:]? )*when(?:ever)? i say (.+?),? (?:i mean|it means|that means) (.+)$", RegexOption.IGNORE_CASE)
+    private val unlearn = Regex("forget (?:all )?(?:my|the) (?:taught )?(?:words|corrections|nicknames)")
+    /** "When I say..." with the rest still to come. */
+    fun halfTaught(t: String) = teachStart.containsMatchIn(t) && !mean.matches(t.trim().trimEnd('.', '!', '?'))
+
+    /** Puts right the words the speaker has taught: ones the recognizer keeps writing wrong, or their own names for things. */
+    fun fix(text: String, fixes: Map<String, String>): String {
+        if (teachStart.containsMatchIn(text)) return text
+        var t = text
+        for ((heard, meant) in fixes) {
+            if (heard.isBlank()) continue
+            val words = heard.split(' ').joinToString("[^\\p{L}\\p{N}]+") { Regex.escape(it) }
+            t = Regex("(?<![\\p{L}\\p{N}])$words(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE).replace(t, Regex.escapeReplacement(meant))
+        }
+        return t
+    }
+
+    private val joins = Regex(" (?:and then|and also|and|then) ")
+    /** "Turn on the flashlight and open WhatsApp": when the phone knows every part, it does them all itself, without a model. */
+    private fun chain(t: String, knowsApp: (String) -> Boolean): Act? {
+        val parts = t.split(joins)
+        if (parts.size !in 2..5) return null
+        val lines = parts.map { p ->
+            val line = when (val a = parse(p, knowsApp)?.act) {
+                is Act.Phone -> if (a.what in atOnce) "${a.what} ${a.arg}".trim() else return null
+                is Act.Open -> "OPEN ${a.app}"
+                else -> return null
+            }
+            if (Protocol.parse(line) == null) return null
+            line
+        }
+        return Act.Script(lines)
     }
 
     private val atOnce = setOf("ALARM", "TIMER", "VOLUME", "BRIGHTNESS", "MUTE", "UNMUTE", "VIBRATE", "FLASHLIGHT", "PLAY", "PAUSE")
@@ -172,6 +210,8 @@ object Apps {
         // "Samsung Notes" may simply be called "Notes", and the other way round.
         for (w in (names + names.map { it.removePrefix("samsung ").removePrefix("google ") }).distinct()) {
             labels.indexOf(w).let { if (it >= 0) return it }
+            val k = sound(w)
+            if (k.length >= 5) labels.indexOfFirst { sound(it) == k }.let { if (it >= 0) return it }
             labels.indices.filter { labels[it].startsWith(w) }.minByOrNull { labels[it].length }?.let { return it }
             labels.indices.filter { " ${labels[it]} ".contains(" $w ") }.minByOrNull { labels[it].length }?.let { return it }
             // A letter or two misheard.
@@ -179,6 +219,9 @@ object Apps {
         }
         return -1
     }
+
+    /** Roughly how a name sounds: "what sapp" and WhatsApp, "tick tock" and TikTok. */
+    private fun sound(s: String) = s.replace(" ", "").replace("wh", "w").replace("ph", "f").replace("ck", "k").replace(Regex("(.)\\1+"), "$1")
 
     private fun distance(a: String, b: String): Int {
         if (kotlin.math.abs(a.length - b.length) > 3) return 99

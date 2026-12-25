@@ -370,6 +370,29 @@ class CoreTest {
         assertEquals(1, out.count { it !is Heard.Maybe })
     }
 
+    @Test fun twoCommandsInOneBreathNeedNoModel() {
+        assertEquals(Act.Script(listOf("FLASHLIGHT on", "OPEN whatsapp")), cmd("turn on the flashlight and open WhatsApp"))
+        assertEquals(Act.Script(listOf("OPEN chrome", "VOLUME up")), cmd("open Chrome and then turn the volume up"))
+        assertEquals(null, cmd("open Chrome and find a pizza recipe"))
+        assertEquals(null, cmd("set a timer for 10 minutes and 30 seconds"))
+    }
+    @Test fun appNamesAreMatchedBySound() {
+        listOf("watsap" to "whatsapp", "what sapp" to "whatsapp", "tele gram" to "telegram", "cam era" to "camera", "door" to null)
+            .forEach { (said, app) -> assertEquals(said, app, APPS.getOrNull(Apps.find(said, APPS))) }
+    }
+    @Test fun taughtWordsArePutRight() {
+        assertEquals(Act.Phone("FIX", "mum|Mother"), cmd("When I say mum, I mean Mother."))
+        val fixes = mapOf("toch" to "torch")
+        assertEquals("torch on, not tochter", Commands.fix("toch on, not tochter", fixes))
+        assertEquals("when i say toch i mean torch", Commands.fix("when i say toch i mean torch", fixes))
+        val e = Ears(); e.fix = { Commands.fix(it, fixes) }; e.hear("toch on", 1000)
+        assertEquals(listOf(Heard.Quick(Act.Phone("FLASHLIGHT", "on"), "torch on")), e.poll(1210, 210))
+        val f = Ears(); f.hear("when i say mum", 1000); assertEquals(emptyList<Heard>(), f.poll(1900, 900).acts())
+        f.hear("when i say mum i mean Mother", 2500)
+        assertEquals(listOf(Heard.Quick(Act.Phone("FIX", "mum|Mother"), "when i say mum i mean Mother")), f.poll(3100, 600).acts())
+        assertEquals(Act.Phone("SCREENSHOT"), cmd("no I said take a screenshot"))
+    }
+
     @Test fun simpleThingsAtTheStartAreDoneAtOnce() {
         fun h(s: String) = Commands.head(s).map { "${it.what} ${it.arg}".trim() }
         assertEquals(listOf("ALARM 07:00", "VOLUME up"), h("Wake me up at 7:00, turn the volume up and show me Tokyo at night"))

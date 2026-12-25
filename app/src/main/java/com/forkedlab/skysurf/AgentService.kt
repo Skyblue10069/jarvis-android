@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import com.forkedlab.skysurf.core.Act
 import com.forkedlab.skysurf.core.Dir
+import com.forkedlab.skysurf.core.Commands
 import com.forkedlab.skysurf.core.Ears
 import com.forkedlab.skysurf.core.Heard
 import com.forkedlab.skysurf.core.Words
@@ -57,13 +58,13 @@ class AgentService : AccessibilityService() {
         } }, ::taught)
         Words.ALL.forEach { d -> examples(d).forEach { f -> runCatching { words.learn(d, f.readShorts()) } } }
         listener = Listener(this, ears, { if (!ears.gameMode) agent.speaking(); if (lessons.isEmpty() && !asleep) overlay.say(it, Overlay.Mood.LISTENING) }, ::heard, { words.silentFor }) { overlay.say(it, Overlay.Mood.OFF) }
-        listener.hints = { if (::agent.isInitialized) agent.appNames() else emptyList() }
+        listener.hints = { config.fixes.values.toList() + if (::agent.isInitialized) agent.appNames() else emptyList() }
         listener.accent = { config.accent }; listener.online = { config.online }
         listener.mic.words = words::feed; listener.mic.silent = { words.silentFor > 500 }
         mouth = Mouth(this) { talking -> listener.mute(talking) }
         phone = Phone(this, overlay); memory = Memory(this)
         agent = Agent(this, config, eyes, hands, overlay, phone, memory, watch, { mouth.say(it) }, { ears.waitingForAnswer = it })
-        ears.busy = { agent.running }; ears.knowsApp = agent::knows
+        ears.busy = { agent.running }; ears.knowsApp = agent::knows; ears.fix = { Commands.fix(it, config.fixes) }
         ownWords()
         overlay.show()
         Thread { agent.learnApps() }.start()
@@ -231,7 +232,7 @@ class AgentService : AccessibilityService() {
     /** A typed command goes through the same path as a spoken one, without the wait for a pause. */
     fun typed(words: String) {
         ui.post {
-            val e = Ears().apply { gameMode = ears.gameMode; knowsApp = agent::knows; waitingForAnswer = ears.waitingForAnswer }
+            val e = Ears().apply { gameMode = ears.gameMode; knowsApp = agent::knows; fix = ears.fix; waitingForAnswer = ears.waitingForAnswer }
             val now = SystemClock.uptimeMillis()
             if (ears.dictating) return@post heard(Heard.Dictated(words), now, true)
             e.hear(words, now, phraseOver = true).forEach { heard(it, now, true) }

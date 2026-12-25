@@ -33,6 +33,10 @@ class Config(ctx: Context) {
     var listen: Boolean
         get() = p.getBoolean("listen", true)
         set(v) = p.edit().putBoolean("listen", v).apply()
+    /** What was taught with "when I say X, I mean Y". */
+    var fixes: Map<String, String>
+        get() = p.getString("fixes", "").orEmpty().lines().mapNotNull { l -> l.split('\t').takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
+        set(v) = p.edit().putString("fixes", v.entries.joinToString("\n") { "${it.key}\t${it.value}" }).apply()
     var accent: String
         get() = p.getString("accent", "en-US") ?: "en-US"
         set(v) = p.edit().putString("accent", v).apply()

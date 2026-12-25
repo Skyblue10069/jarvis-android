@@ -132,7 +132,7 @@ class Phone(private val s: AccessibilityService, private val overlay: Overlay) {
         "YOUTUBE" -> Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(a.arg))).let { Result(start(Intent(it).setPackage("com.google.android.youtube")) || start(it)) }
         "MAPS" -> Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/dir/?api=1&destination=" + Uri.encode(a.arg))).let { Result(start(Intent(it).setPackage("com.google.android.apps.maps")) || start(it)) }
         "MISSING" -> Result(true, "${a.arg} isn't installed on this phone")
-        "HELP" -> Result(true, "Just say what you want. I can open apps, read and answer messages, change the sound, take a screenshot, or do things in any app for you.")
+        "HELP" -> Result(true, "Just say what you want. I can open apps, read and answer messages, change the sound, take a screenshot, or do things in any app for you. If I keep getting a word wrong, say: when I say that word, I mean the right one.")
         else -> Result(false, mine = false)
     }
 

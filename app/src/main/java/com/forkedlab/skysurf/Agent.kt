@@ -167,6 +167,12 @@ class Agent(
     private fun byPhone(act: Act.Phone, words: String, lastWordAt: Long): Boolean {
         overlay.say(words, Overlay.Mood.WORKING)
         when (act.what) {
+            "FIX" -> {
+                if (act.arg.isEmpty()) { config.fixes = emptyMap(); tell("I forgot your words"); return true }
+                val (x, y) = act.arg.split('|', limit = 2)
+                config.fixes = if (Screen.norm(y) == x) config.fixes - x else config.fixes + (x to y)
+                tell("Got it. When you say $x, I'll hear $y"); return true
+            }
             "REPEAT" -> { tell(lastSaid.ifEmpty { "I haven't said anything yet" }); return true }
             "REMEMBER" -> {
                 val l = lastDone

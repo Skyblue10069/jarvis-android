@@ -28,6 +28,8 @@ class Ears(private val sentencePause: Long = 550, private val quickPause: Long =
     /** The next sentence is the text of a message. */
     var dictating = false
     var knowsApp: (String) -> Boolean = { false }
+    /** Words the speaker has taught, put right before anything reads them. */
+    var fix: (String) -> String = { it }
     private var maybe = ""
     private var early: Act? = null
     /** The four game words are recognized by [Words] first. The text is only the backup for the ones it missed. */
@@ -77,7 +79,7 @@ class Ears(private val sentencePause: Long = 550, private val quickPause: Long =
      * and [phraseOver] marks the last version of a phrase.
      */
     fun hear(text: String, now: Long, phraseOver: Boolean = false): List<Heard> {
-        val w = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val w = (if (dictating) text else fix(text)).trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
         // A draft is sometimes taken back: for a moment in the middle of a sentence, or for good. The words were still said, so keep
         // them. If nothing better comes, [poll] uses them when the speaker is quiet.
         if (w.isEmpty() && words.size > used && !gameMode) {
@@ -96,7 +98,7 @@ class Ears(private val sentencePause: Long = 550, private val quickPause: Long =
             if (w.size > used) { changedAt = now; lastWordAt = now }
         }
         // The recognizer closes a phrase after a second. Somebody who stops at "about" is still thinking.
-        if (phraseOver && !dictating && !gameMode && !waitingForAnswer && words.size > used && brokenOff(tail)) { held = tail; reset(); return emptyList() }
+        if (phraseOver && !dictating && !gameMode && !waitingForAnswer && words.size > used && (brokenOff(tail) || Commands.halfTaught(tail))) { held = tail; reset(); return emptyList() }
         val soon = if (gameMode || dictating || waitingForAnswer || used > 0 || busy()) null else Commands.opening(tail, knowsApp)?.takeIf { it != early }
         val out = now(phraseOver, now)
         if (phraseOver && !dictating) reset()
@@ -122,7 +124,7 @@ class Ears(private val sentencePause: Long = 550, private val quickPause: Long =
             return listOf(if (Screen.norm(t) in STOP + QUIT) Heard.Stop else Heard.Dictated(t))
         }
         val q = if (gameMode) null else quick(t)
-        val pause = if ((q == null || free) && unfinished(t)) (if (brokenOff(t)) 2500L else UNFINISHED) else if (q == null || free) sentencePause else if (longer) 420L else quickPause
+        val pause = if (q == null && Commands.halfTaught(t)) 2500L else if ((q == null || free) && unfinished(t)) (if (brokenOff(t)) 2500L else UNFINISHED) else if (q == null || free) sentencePause else if (longer) 420L else quickPause
         val done = silentFor >= pause && quiet >= if (q != null && !longer) quickPause else if (q != null) 250 else if (silentFor > 700) 180 else settle
         if (!done && q == null && !gameMode && !waitingForAnswer && silentFor >= 220 && quiet >= (if (silentFor > 400) 30 else 80) && maybe != t && used == 0 && words.size >= 2 && !brokenOff(t)) {
             maybe = t; return listOf(Heard.Maybe(t))
