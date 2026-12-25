@@ -245,7 +245,10 @@ class Agent(
                 lines.forEach(round::perform)
                 if (BuildConfig.TESTS) Log.i("Skysurf", "script\n${round.log}")
                 val ok = !round.log.contains("FAILED")
-                watch.finish(if (ok) "ok" else "failed"); overlay.say(if (ok) round.finished ?: "Done" else sorry(), Overlay.Mood.LISTENING)
+                watch.finish(if (ok) "ok" else "failed")
+                // Nothing on the screen is called that: let a model work out what was meant.
+                if (!ok && mine == turn.get() && TAPPING.containsMatchIn(words)) { running = false; task(words, lastWordAt) }
+                else overlay.say(if (ok) round.finished ?: "Done" else sorry(), Overlay.Mood.LISTENING)
             } catch (_: Halt) {} finally { if (mine == turn.get()) running = false }
         }
     }
@@ -648,6 +651,7 @@ class Agent(
 
     private companion object {
         const val MAX_STEPS = 30
+        val TAPPING = Regex("\\b(?:tap|click|press)\\b", RegexOption.IGNORE_CASE)
         const val REMIND = "Action lines only. Start with the action, no thoughts."
         val OPENS = setOf("MAIL", "MAPS", "YOUTUBE")
         /** Doesn't get in the way of a running task. */
