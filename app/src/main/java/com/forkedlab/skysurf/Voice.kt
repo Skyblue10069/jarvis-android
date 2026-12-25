@@ -140,8 +140,12 @@ class Listener(
                         else { stop(); onTrouble("English speech isn't installed") }
                     SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> restart(20)
                     else ->
-                        if (++failures > 8) { stop(); onTrouble("Speech recognizer error $e") }
-                        else { rec?.destroy(); rec = null; restart(150L * failures) }
+                    {
+                        // Never give up listening. After a few misses in a row, try the phone's other recognizer.
+                        if (++failures % 4 == 0 && Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx)) onPhone = !onPhone
+                        if (failures == 8) onTrouble("Having trouble hearing, still trying")
+                        rec?.destroy(); rec = null; restart(minOf(150L * failures, 2000L))
+                    }
                 }
             }
             override fun onReadyForSpeech(p: Bundle?) { if (ok()) mic.go(); if (BuildConfig.TESTS) Log.d("SkysurfMic", "ready after ${SystemClock.uptimeMillis() - began} ms") }

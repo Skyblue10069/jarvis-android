@@ -30,21 +30,27 @@ class Mic {
     fun start(): Boolean {
         if (on) return true
         val size = maxOf(AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), RATE)
-        val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
+        fun record() = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
+        var rec = record()
         if (rec.state != AudioRecord.STATE_INITIALIZED) { rec.release(); return false }
         on = true
-        worker = Thread {
+        Thread {
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
             rec.startRecording()
-            while (on) {
+            while (on && worker === Thread.currentThread()) {
                 val b = ByteArray(BLOCK)
                 val n = rec.read(b, 0, BLOCK)
-                if (n < 0) break
+                // A call or another app can take the microphone away. Ask for it again instead of going deaf.
+                if (n < 0) {
+                    rec.release(); Thread.sleep(500); rec = record()
+                    if (rec.state == AudioRecord.STATE_INITIALIZED) rec.startRecording()
+                    continue
+                }
                 if (n > 0 && !deaf) words?.invoke(if (n == BLOCK) b else b.copyOf(n))
                 if (n > 0 && !deaf) pass(louder(b, n))
             }
-            rec.stop(); rec.release()
-        }.apply { start() }
+            runCatching { rec.stop() }; rec.release()
+        }.also { worker = it; it.start() }
         return true
     }
 
