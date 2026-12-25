@@ -30,8 +30,10 @@ class Brain(private val config: Config) {
     /** Opens the connection while the person is still talking, so the first request doesn't pay for the handshake. */
     fun warmUp() = Thread {
         runCatching {
-            (URL("https://api.anthropic.com/").openConnection() as HttpURLConnection).run {
-                requestMethod = "HEAD"; connectTimeout = 3000; readTimeout = 3000
+            // The free website falls asleep when unused and needs up to a minute to wake, so wake it early.
+            val free = config.apiKey.isEmpty()
+            (URL(if (free) SITE + "healthz" else "https://api.anthropic.com/").openConnection() as HttpURLConnection).run {
+                requestMethod = if (free) "GET" else "HEAD"; connectTimeout = 3000; readTimeout = if (free) 70000 else 3000
                 responseCode
                 (errorStream ?: inputStream)?.use { it.readBytes() }
             }
@@ -119,7 +121,7 @@ class Brain(private val config: Config) {
         } finally { live = null }
     }
 
-    /** No Claude key: ask the free models through the Jarvis website. The answer comes in one piece and pictures are left out. */
+    /** No Claude key: ask the free models through the Jarvis website. The answer streams in; pictures are left out. */
     private fun free(system: String, messages: JSONArray, onFirstText: () -> Unit, onLine: (String) -> Unit): Reply {
         val saved = runCatching { JSONObject(config.web) }.getOrNull()
             ?: throw BrainError("Open the Jarvis website in the app and add a key first.")
@@ -142,18 +144,25 @@ class Brain(private val config: Config) {
             c.setRequestProperty("content-type", "application/json")
             val keys = saved.getJSONObject("keys")
             for (name in keys.keys()) if (keys.getString(name).isNotBlank()) c.setRequestProperty("x-$name-key", keys.getString(name))
-            val body = JSONObject().put("messages", talk).put("chain", saved.getJSONArray("chain"))
+            val body = JSONObject().put("messages", talk).put("chain", saved.getJSONArray("chain")).put("stream", true).put("fast", true)
             c.outputStream.use { it.write(body.toString().toByteArray()) }
             if (c.responseCode != 200) throw BrainError("The Jarvis website answered ${c.responseCode}.")
-            val r = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
-            if (!r.optBoolean("ok")) throw BrainError("No free model answered. Check your keys on the website.")
-            val text = r.getString("text")
-            if (!cancelled) {
-                onFirstText()
-                val lines = LineBuffer { if (!cancelled) onLine(it) }
-                lines.add(text); lines.end()
+            // Plain text is the answer arriving. JSON means no model answered.
+            if (c.contentType.orEmpty().startsWith("application/json")) throw BrainError("No free model answered. Check your keys on the website.")
+            val all = StringBuilder()
+            val lines = LineBuffer { if (!cancelled) onLine(it) }
+            c.inputStream.reader().use { r ->
+                val part = CharArray(512)
+                while (!cancelled) {
+                    val n = r.read(part)
+                    if (n < 0) break
+                    if (all.isEmpty()) onFirstText()
+                    val t = String(part, 0, n)
+                    all.append(t); lines.add(t)
+                }
             }
-            return Reply(text, if (cancelled) "cancelled" else "end_turn", 0, 0, 0)
+            if (!cancelled) lines.end()
+            return Reply(all.toString(), if (cancelled) "cancelled" else "end_turn", 0, 0, 0)
         } catch (e: java.io.IOException) {
             if (cancelled) return Reply("", "cancelled", 0, 0, 0)
             throw BrainError("No connection to the Jarvis website.")

@@ -29,6 +29,10 @@ class Config(ctx: Context) {
         set(v) = p.edit().putBoolean("speak", v).apply()
 
     /** Keep listening with the screen off, so "unlock the phone" works. */
+    /** Listen by itself. Off only after the person switches it off with the dot. */
+    var listen: Boolean
+        get() = p.getBoolean("listen", true)
+        set(v) = p.edit().putBoolean("listen", v).apply()
     var always: Boolean
         get() = p.getBoolean("always", false)
         set(v) = p.edit().putBoolean("always", v).apply()
