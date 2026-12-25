@@ -99,6 +99,10 @@ class MainActivity : Activity() {
         val inbox = Inbox.me != null
         links.addView(row("Notifications", "Optional. Read and answer messages", if (inbox) "On" else "Turn on", inbox) { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) })
         links.addView(line())
+        links.addView(row("Newest version", "Download the latest Jarvis", "Get", false) {
+            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/Skyblue10069/jarvis-android/releases/download/android/Jarvis.apk")))
+        })
+        links.addView(line())
         links.addView(row("More settings", "Claude key, voice, memory, history", if (more) "Hide" else "Show", false) { more = !more; build() })
         add(links, top = 24)
 
@@ -126,7 +130,18 @@ class MainActivity : Activity() {
             }
         }, top = 4)
 
+        add(text("Your English accent", 13f, SOFT, true), top = 24)
+        add(Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, ACCENTS.map { it.second })
+            setSelection(ACCENTS.indexOfFirst { it.first == config.accent }.coerceAtLeast(0))
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(p: AdapterView<*>?, v: View?, i: Int, id: Long) { config.accent = ACCENTS[i].first }
+                override fun onNothingSelected(p: AdapterView<*>?) {}
+            }
+        }, top = 4)
+
         val options = card()
+        options.addView(toggle("Better hearing, uses internet", config.online) { config.online = it })
         options.addView(toggle("Talk back", config.speak) { config.speak = it })
         options.addView(toggle("Listen with the screen off", config.always) { config.always = it })
         options.addView(toggle("Show the stopwatch", config.showClock) { config.showClock = it })
@@ -239,6 +254,7 @@ class MainActivity : Activity() {
     }
 
     private companion object {
+        val ACCENTS = listOf("en-US" to "American", "en-GB" to "British", "en-NG" to "Nigerian, West African", "en-ZA" to "South African", "en-IN" to "Indian")
         const val PAPER = 0xFFF5FAFE.toInt()
         const val INK = 0xFF0C2A43.toInt()
         const val SOFT = 0xFF52687A.toInt()

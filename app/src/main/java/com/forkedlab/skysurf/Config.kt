@@ -33,6 +33,12 @@ class Config(ctx: Context) {
     var listen: Boolean
         get() = p.getBoolean("listen", true)
         set(v) = p.edit().putBoolean("listen", v).apply()
+    var accent: String
+        get() = p.getString("accent", "en-US") ?: "en-US"
+        set(v) = p.edit().putString("accent", v).apply()
+    var online: Boolean
+        get() = p.getBoolean("online", false)
+        set(v) = p.edit().putBoolean("online", v).apply()
     var always: Boolean
         get() = p.getBoolean("always", false)
         set(v) = p.edit().putBoolean("always", v).apply()
