@@ -66,6 +66,8 @@ object Commands {
         Rule("pause(?: the| it)?(?: music| song| video)?|stop the (?:music|song|video)", act = phone("PAUSE")),
         Rule("(?:play )?(?:the )?next (?:song|track)|skip(?: this)?(?: song| track)?", act = phone("NEXTTRACK")),
         Rule("(?:play )?(?:the )?previous (?:song|track)", act = phone("PREVTRACK")),
+        // Pressing something that has a name is quicker than asking a model where it is.
+        Rule("(?:tap|click|press)(?: on)?(?: the)? (.+?)(?: button)?", true) { Act.Script(listOf("TAP \"${it[0]}\"")) },
         // Camera
         Rule("take (?:a |another |one more )?(?:photo|picture|pic)(?: of (?:this|that|it))?", true, lines("OPEN Camera", "TAP \"Take picture\"")),
         // Other

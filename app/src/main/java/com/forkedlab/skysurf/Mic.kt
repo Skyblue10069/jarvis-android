@@ -80,11 +80,18 @@ class Mic {
     /** The session ended: keep the sound for the next one. */
     fun pause() = synchronized(lock) { sink = null; (lock as Object).notifyAll() }
 
+    private var gain = GAIN.toFloat()
+
     /** The recognizer throws away quiet words even when it understood them. */
     private fun louder(b: ByteArray, n: Int): ByteArray {
+        // Lifting everything four times over distorted loud speech, and distorted words are heard wrong.
+        var peak = 1
+        for (i in 0 until n / 2) peak = maxOf(peak, kotlin.math.abs((b[2 * i + 1].toInt() shl 8) or (b[2 * i].toInt() and 255)))
+        val want = minOf(GAIN.toFloat(), 28000f / peak)
+        gain = if (want < gain) want else gain + (want - gain) * 0.05f
         val o = ByteArray(n)
         for (i in 0 until n / 2) {
-            val v = ((((b[2 * i + 1].toInt() shl 8) or (b[2 * i].toInt() and 255)) * GAIN)).coerceIn(-32000, 32000)
+            val v = ((((b[2 * i + 1].toInt() shl 8) or (b[2 * i].toInt() and 255)) * gain).toInt()).coerceIn(-32000, 32000)
             o[2 * i] = v.toByte(); o[2 * i + 1] = (v shr 8).toByte()
         }
         return o

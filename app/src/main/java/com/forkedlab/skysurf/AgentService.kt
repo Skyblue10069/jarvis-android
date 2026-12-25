@@ -57,6 +57,8 @@ class AgentService : AccessibilityService() {
         } }, ::taught)
         Words.ALL.forEach { d -> examples(d).forEach { f -> runCatching { words.learn(d, f.readShorts()) } } }
         listener = Listener(this, ears, { if (!ears.gameMode) agent.speaking(); if (lessons.isEmpty() && !asleep) overlay.say(it, Overlay.Mood.LISTENING) }, ::heard, { words.silentFor }) { overlay.say(it, Overlay.Mood.OFF) }
+        listener.hints = { if (::agent.isInitialized) agent.appNames() else emptyList() }
+        listener.accent = { config.accent }; listener.online = { config.online }
         listener.mic.words = words::feed; listener.mic.silent = { words.silentFor > 500 }
         mouth = Mouth(this) { talking -> listener.mute(talking) }
         phone = Phone(this, overlay); memory = Memory(this)

@@ -40,6 +40,11 @@ class Listener(
     private var spokenAt = 0L
     private var tries = 0
     val mic = Mic()
+    /** Words the recognizer should expect, the accent to listen for, and whether to use the better online ear. */
+    var hints: () -> List<String> = { emptyList() }
+    var accent: () -> String = { "en-US" }
+    var online: () -> Boolean = { false }
+    private var plain = false
     private var sound: ParcelFileDescriptor? = null
     var on = false; private set
 
@@ -68,7 +73,7 @@ class Listener(
     fun start() {
         if (on) return
         if (!mic.start()) { onTrouble("Can't open the microphone"); return }
-        on = true; failures = 0; ears.reset(); listen(); ui.post(tick)
+        on = true; failures = 0; plain = false; ears.reset(); listen(); ui.post(tick)
     }
     fun stop() { on = false; session++; ui.removeCallbacks(tick); mic.stop(); rec?.destroy(); rec = null; ears.reset(); open = false; leaving = false }
 
@@ -107,7 +112,7 @@ class Listener(
     private fun listen() {
         // A used recognizer sometimes hears nothing in its next session. A new one costs nothing noticeable.
         rec?.destroy()
-        val r = (if (onPhone && Build.VERSION.SDK_INT >= 31) SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx) else SpeechRecognizer.createSpeechRecognizer(ctx)).also { rec = it }
+        val r = (if (onPhone && !online() && Build.VERSION.SDK_INT >= 31) SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx) else SpeechRecognizer.createSpeechRecognizer(ctx)).also { rec = it }
         val mine = ++session
         began = SystemClock.uptimeMillis(); textAt = began; leaving = false; open = true
         r.setRecognitionListener(object : RecognitionListener {
@@ -136,7 +141,8 @@ class Listener(
                 when (e) {
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> { stop(); onTrouble("Allow the microphone in the app first") }
                     SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
-                        if (onPhone) { onPhone = false; rec?.destroy(); rec = null; restart(50) }
+                        if (onPhone && !online()) { onPhone = false; rec?.destroy(); rec = null; restart(50) }
+                        else if (!plain && accent() != "en-US") { plain = true; rec?.destroy(); rec = null; restart(50) }
                         else { stop(); onTrouble("English speech isn't installed") }
                     SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> restart(20)
                     else ->
@@ -159,10 +165,10 @@ class Listener(
         val sound = mic.open().also { sound = it }
         r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (plain) "en-US" else accent())
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             // Very short words are easily thrown away as noise, so tell the recognizer to expect them.
-            .putStringArrayListExtra("android.speech.extra.BIASING_STRINGS", arrayListOf("unlock the phone", "flashlight", "screenshot", "read the message", "reply", "louder", "quieter", "up", "down", "left", "right", "stop", "yes", "no", "send it", "game mode", "game over"))
+            .putStringArrayListExtra("android.speech.extra.BIASING_STRINGS", ArrayList(listOf("Jarvis", "unlock the phone", "flashlight", "screenshot", "read the message", "reply", "louder", "quieter", "up", "down", "left", "right", "stop", "yes", "no", "send it", "game mode", "game over") + hints().take(150)))
             .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, sound)
             .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
             .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
