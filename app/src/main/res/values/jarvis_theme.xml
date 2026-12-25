@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="Theme.Jarvis" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#F5FAFE</item>
+        <item name="android:navigationBarColor">#F5FAFE</item>
+        <item name="android:windowBackground">@color/jarvis_paper</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
+    </style>
+    <color name="jarvis_paper">#F5FAFE</color>
+</resources>
