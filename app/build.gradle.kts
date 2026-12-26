@@ -13,6 +13,8 @@ android {
         versionCode = 1
         versionName = "0.1"
     }
+    // The same key every time, so a new build installs over the old one. The build server gets it from a private secret.
+    signingConfigs { getByName("debug") { System.getenv("JARVIS_KEYSTORE")?.let { storeFile = file(it) } } }
     buildTypes {
         getByName("debug") { buildConfigField("boolean", "TESTS", "true") }
         getByName("release") { buildConfigField("boolean", "TESTS", "false") }

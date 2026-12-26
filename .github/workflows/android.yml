@@ -16,10 +16,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.11.1' }
       # The same signing key each time, so a new build installs over the old one.
-      - uses: actions/cache@v4
-        with: { path: ~/.android/debug.keystore, key: jarvis-debug-key-v1 }
+      - env: { KEY: '${{ secrets.JARVIS_KEYSTORE }}' }
+        run: |
+          test -n "$KEY"
+          echo "$KEY" | base64 -d > "$RUNNER_TEMP/jarvis.p12"
+          echo "JARVIS_KEYSTORE=$RUNNER_TEMP/jarvis.p12" >> "$GITHUB_ENV"
       - run: gradle testDebugUnitTest assembleDemo
       - run: cp app/build/outputs/apk/demo/app-demo.apk Jarvis.apk
+      - run: $(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner verify --print-certs Jarvis.apk | grep SHA-256
       - uses: actions/upload-artifact@v4
         with: { name: Jarvis, path: Jarvis.apk }
   release:
