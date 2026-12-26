@@ -393,6 +393,23 @@ class CoreTest {
         assertEquals(Act.Phone("SCREENSHOT"), cmd("no I said take a screenshot"))
     }
 
+    private fun tone(ms: Int, amp: Int) = ByteArray(ms * 32).also { b ->
+        for (i in 0 until ms * 16) { val v = if (i % 2 == 0) amp else -amp; b[2 * i] = v.toByte(); b[2 * i + 1] = (v shr 8).toByte() }
+    }
+    @Test fun whisperGetsOnlyTheLastSentenceAndASoftVoiceMadeLouder() {
+        assertEquals(900 * 32, Hearing.trim(tone(5000, 0) + tone(500, 1000)).size)
+        assertEquals(900 * 32, Hearing.trim(tone(500, 9000) + tone(4000, 0) + tone(500, 1000)).size)
+        assertEquals(0, Hearing.trim(tone(3000, 50)).size)
+        val w = Hearing.wav(tone(100, 1000))
+        assertEquals(44 + 3200, w.size)
+        assertEquals(12000, (w[45].toInt() shl 8) or (w[44].toInt() and 255))
+    }
+    @Test fun whisperWinsUnlessItMadeSomethingUp() {
+        assertEquals("open WhatsApp", Hearing.pick("open what sap", " open WhatsApp. "))
+        assertEquals("volume up", Hearing.pick("volume up", "Thank you."))
+        assertEquals("volume up", Hearing.pick("volume up", null))
+    }
+
     @Test fun simpleThingsAtTheStartAreDoneAtOnce() {
         fun h(s: String) = Commands.head(s).map { "${it.what} ${it.arg}".trim() }
         assertEquals(listOf("ALARM 07:00", "VOLUME up"), h("Wake me up at 7:00, turn the volume up and show me Tokyo at night"))

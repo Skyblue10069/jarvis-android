@@ -16,6 +16,7 @@ import com.forkedlab.skysurf.core.Act
 import com.forkedlab.skysurf.core.Dir
 import com.forkedlab.skysurf.core.Commands
 import com.forkedlab.skysurf.core.Ears
+import com.forkedlab.skysurf.core.Hearing
 import com.forkedlab.skysurf.core.Heard
 import com.forkedlab.skysurf.core.Words
 import java.io.File
@@ -213,6 +214,11 @@ class AgentService : AccessibilityService() {
         if (h != Heard.Stop && !(h is Heard.Quick && h.act is Act.Phone && h.act.what in harmless) && locked()) return
         // "stop" is one of the words to learn. Only the dot ends the lesson early.
         if (lessons.isNotEmpty()) return
+        if (h !is Heard.Maybe && h !is Heard.Early) {
+            turnNo++
+            if (!meant && config.hasGroq && (h is Heard.Task || h is Heard.Dictated)) { listenAgain(h, lastWordAt); return }
+            if (!meant) since = SystemClock.uptimeMillis()
+        } else if (h is Heard.Maybe && config.hasGroq) return
         when (h) {
             Heard.Teach -> teach()
             is Heard.Maybe -> agent.prepare(h.words)
@@ -227,6 +233,39 @@ class AgentService : AccessibilityService() {
             is Heard.Answer -> agent.answer(h.yes)
             is Heard.Task -> agent.task(h.words, lastWordAt)
         }
+    }
+
+    /** Counts what was acted on, so a late transcript never runs after something newer was said. */
+    private var turnNo = 0
+    private var since = 0L
+    private var lastTask = ""
+    private var lastFrom = 0L
+
+    /** The phone's recognizer is quick but often wrong. Before a model acts on a sentence, Whisper listens to the same sound. */
+    private fun listenAgain(h: Heard, lastWordAt: Long) {
+        val said = if (h is Heard.Dictated) h.text else (h as Heard.Task).words
+        val now = SystemClock.uptimeMillis()
+        // A sentence that went on after a pause comes again, longer: hear it from its start.
+        val from = if (lastTask.isNotEmpty() && said.startsWith(lastTask)) lastFrom else maxOf(since, now - 15_000)
+        lastTask = if (h is Heard.Task) said else ""; lastFrom = from; since = now
+        val sound = listener.mic.since(now - from)
+        val no = turnNo
+        val names = config.fixes.values.toList() + agent.appNames()
+        overlay.say(said, Overlay.Mood.THINKING)
+        Thread {
+            val text = Whisper.hear(config.groq, sound, Hearing.prompt(names)) { ui.post { overlay.say(it, Overlay.Mood.LISTENING) } }
+            ui.post {
+                if (no != turnNo || !listener.on) return@post
+                val best = Commands.fix(Hearing.pick(said, text), config.fixes)
+                if (h is Heard.Dictated) heard(Heard.Dictated(best), lastWordAt, true)
+                else {
+                    // Heard right, it may turn out to be something the phone can do by itself.
+                    val e = Ears().apply { knowsApp = agent::knows }
+                    val out = e.hear(best, SystemClock.uptimeMillis(), phraseOver = true).filter { it !is Heard.Maybe && it !is Heard.Early }
+                    out.ifEmpty { listOf(Heard.Task(best)) }.forEach { heard(it, lastWordAt, true) }
+                }
+            }
+        }.start()
     }
 
     /** A typed command goes through the same path as a spoken one, without the wait for a pause. */

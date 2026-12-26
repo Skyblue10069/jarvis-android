@@ -25,6 +25,13 @@ class Mic {
     @Volatile var words: ((ByteArray) -> Unit)? = null
     @Volatile var silent: () -> Boolean = { false }
     private var worker: Thread? = null
+    private val recent = ArrayDeque<ByteArray>()
+    /** The sound of the last [ms], up to 15 seconds, without what the app itself said. */
+    fun since(ms: Long): ByteArray = synchronized(recent) {
+        val out = java.io.ByteArrayOutputStream()
+        recent.takeLast((ms / 20).toInt().coerceAtLeast(0)).forEach(out::write)
+        out.toByteArray()
+    }
 
     @SuppressLint("MissingPermission") // checked before listening starts
     fun start(): Boolean {
@@ -46,6 +53,7 @@ class Mic {
                     if (rec.state == AudioRecord.STATE_INITIALIZED) rec.startRecording()
                     continue
                 }
+                if (n > 0) synchronized(recent) { if (deaf) recent.clear() else { recent.addLast(b.copyOf(n)); if (recent.size > 750) recent.removeFirst() } }
                 if (n > 0 && !deaf) words?.invoke(if (n == BLOCK) b else b.copyOf(n))
                 if (n > 0 && !deaf) pass(louder(b, n))
             }
@@ -120,7 +128,7 @@ class Mic {
 
     companion object {
         const val RATE = 16000
-        private const val GAIN = 4
+        private const val GAIN = 8 // only for a quiet voice; a loud one gets less
         private const val BLOCK = 640 // 20 ms
         private const val KEEP = 400 // 8 s
         private const val BEFORE = 25 // 0.5 s

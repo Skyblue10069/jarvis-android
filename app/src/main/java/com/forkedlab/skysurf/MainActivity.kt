@@ -103,7 +103,7 @@ class MainActivity : Activity() {
             startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/Skyblue10069/jarvis-android/releases/download/android/Jarvis.apk")))
         })
         links.addView(line())
-        links.addView(row("More settings", "Claude key, voice, memory, history", if (more) "Hide" else "Show", false) { more = !more; build() })
+        links.addView(row("More settings", "Better hearing, keys, voice, memory", if (more) "Hide" else "Show", false) { more = !more; build() })
         add(links, top = 24)
 
         if (more) settings()
@@ -111,6 +111,18 @@ class MainActivity : Activity() {
     }
 
     private fun settings() {
+        add(text("Better hearing: free Groq key", 13f, SOFT, true), top = 24)
+        val groq = field(if (config.hasGroq) "Saved. Type a new one to replace it" else "Paste a Groq key", true)
+        add(groq, top = 8)
+        add(button("Save Groq key") {
+            if (groq.text.isNotBlank()) {
+                config.groq = groq.text.toString().trim(); Toast.makeText(this, "Key saved", Toast.LENGTH_SHORT).show(); build()
+            }
+        }, top = 8)
+        add(button("Get a free Groq key") {
+            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://console.groq.com/keys")))
+        }, top = 8)
+
         add(text("Claude key, optional", 13f, SOFT, true), top = 24)
         val key = field(if (config.hasClaude) "Saved. Type a new one to replace it" else "Paste a Claude key", true)
         add(key, top = 8)

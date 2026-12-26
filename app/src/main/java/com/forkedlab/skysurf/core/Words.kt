@@ -40,7 +40,7 @@ class Words(private val onWord: (String) -> Unit, private val onTaught: (String,
         val i = frame++
         level[i % level.size] = v
         if (first.size < 30) { first += v; noise = first.sorted()[first.size / 3]; return }
-        silentFor = if (v > noise + 14) 0 else silentFor + 10
+        silentFor = if (v > noise + 11) 0 else silentFor + 10
         if (start < 0) {
             // What is left of a word after its loud part ("lef-t") is much quieter than the word.
             if (v > max(noise + 16, if (i - lastEnd < 45) lastPeak - 17 else 0f)) { start = i; peak = v; quiet = 0; last = i }

@@ -48,6 +48,11 @@ class Config(ctx: Context) {
         set(v) = p.edit().putBoolean("always", v).apply()
 
     val hasClaude get() = p.contains("key")
+    val hasGroq get() = p.contains("groq")
+    /** For Whisper, which hears much better than the phone's own recognizer. */
+    var groq: String
+        get() = unseal("groq")
+        set(v) = seal("groq", v)
     val hasKey get() = hasClaude || p.contains("web")
     var apiKey: String
         get() = unseal("key")
